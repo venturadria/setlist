@@ -12,8 +12,8 @@ val signingProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
-val appVersionCode = 3
-val appVersionName = "1.1.0"
+val appVersionCode = 4
+val appVersionName = "1.1.1"
 
 android {
     namespace = "com.venturadria.setlist"

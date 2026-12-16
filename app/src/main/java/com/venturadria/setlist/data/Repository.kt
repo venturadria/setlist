@@ -178,6 +178,11 @@ class Repository(private val ctx: Context) {
         get() = prefs.getString("currentSetlist", null)
         set(v) = prefs.edit().putString("currentSetlist", v).apply()
 
+    /** Modo "notas en grande" del Directo. */
+    var notesFocus: Boolean
+        get() = prefs.getBoolean("notesFocus", false)
+        set(v) = prefs.edit().putBoolean("notesFocus", v).apply()
+
     var currentIndex: Int
         get() = prefs.getInt("currentIndex", 0)
         set(v) = prefs.edit().putInt("currentIndex", v).apply()

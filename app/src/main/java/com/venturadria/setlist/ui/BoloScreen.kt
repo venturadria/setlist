@@ -44,6 +44,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,6 +72,12 @@ fun BoloScreen(
     val next = sl?.songs?.getOrNull(st.index + 1)
     val playing = st.playing && st.source == Source.SETLIST
     var quickEdit by remember { mutableStateOf(false) }
+    var notesFocus by remember { mutableStateOf(player.repo.notesFocus) }
+    val setFocus: (Boolean) -> Unit = { on ->
+        notesFocus = on
+        player.repo.notesFocus = on
+        if (on && !settings.showNotes) player.repo.updateSettings(settings.copy(showNotes = true))
+    }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     // pantalla siempre encendida en modo directo
@@ -95,7 +102,11 @@ fun BoloScreen(
                         }
                     }
                 }
-                IconBtn(R.drawable.ic_notes, { player.repo.updateSettings(settings.copy(showNotes = !settings.showNotes)) }, active = settings.showNotes)
+                IconBtn(R.drawable.ic_notes, {
+                    val show = !settings.showNotes
+                    player.repo.updateSettings(settings.copy(showNotes = show))
+                    if (!show && notesFocus) setFocus(false)
+                }, active = settings.showNotes)
                 IconBtn(R.drawable.ic_lock, { onLock(true) })
                 IconBtn(R.drawable.ic_settings, onOpenSettings)
             }
@@ -109,6 +120,34 @@ fun BoloScreen(
                         18.sp, C.muted, align = TextAlign.Center,
                     )
                 }
+            } else if (notesFocus && landscape) {
+                // notas en grande (horizontal): metrónomo compacto a la izquierda, notas a la derecha
+                Row(Modifier.weight(1f).padding(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(Modifier.weight(0.8f).fillMaxHeight()) {
+                        MiniHero(song) { quickEdit = true }
+                        Spacer(Modifier.height(10.dp))
+                        BeatIndicator(song.safeAccents(), pos, 40.dp)
+                        Spacer(Modifier.weight(1f))
+                        NextPreview(next)
+                        Spacer(Modifier.height(8.dp))
+                        Controls(player, playing, st.index, sl!!.songs.size, Modifier.height(80.dp))
+                    }
+                    NotesArea(song, true, Modifier.weight(1.3f).fillMaxHeight(), big = true, focus = true, onFocus = setFocus)
+                }
+            } else if (notesFocus) {
+                // notas en grande (vertical): franja con título/BPM/compás + tiempos, notas ocupando casi todo
+                Column(Modifier.weight(1f).padding(horizontal = 18.dp)) {
+                    Spacer(Modifier.height(10.dp))
+                    MiniHero(song) { quickEdit = true }
+                    Spacer(Modifier.height(10.dp))
+                    BeatIndicator(song.safeAccents(), pos, 34.dp)
+                    Spacer(Modifier.height(10.dp))
+                    NotesArea(song, true, Modifier.weight(1f), big = true, focus = true, onFocus = setFocus)
+                    NextPreview(next)
+                    Spacer(Modifier.height(10.dp))
+                    Controls(player, playing, st.index, sl!!.songs.size, Modifier.height(84.dp))
+                    Spacer(Modifier.height(12.dp))
+                }
             } else if (landscape) {
                 Row(Modifier.weight(1f).padding(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     Column(Modifier.weight(1.1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
@@ -118,7 +157,7 @@ fun BoloScreen(
                         CountLine(pos)
                     }
                     Column(Modifier.weight(1f).fillMaxHeight()) {
-                        NotesArea(song, settings.showNotes, Modifier.weight(1f))
+                        NotesArea(song, settings.showNotes, Modifier.weight(1f), onFocus = setFocus)
                         NextPreview(next)
                         Spacer(Modifier.height(8.dp))
                         Controls(player, playing, st.index, sl!!.songs.size, Modifier.height(92.dp))
@@ -131,7 +170,7 @@ fun BoloScreen(
                     Spacer(Modifier.height(12.dp))
                     BeatIndicator(song.safeAccents(), pos)
                     CountLine(pos)
-                    NotesArea(song, settings.showNotes, Modifier.weight(1f))
+                    NotesArea(song, settings.showNotes, Modifier.weight(1f), onFocus = setFocus)
                     NextPreview(next)
                     Spacer(Modifier.height(10.dp))
                     Controls(player, playing, st.index, sl!!.songs.size, Modifier.height(112.dp))
@@ -201,14 +240,60 @@ private fun CountLine(pos: Position?) {
     }
 }
 
+/** Notas con los títulos de sección (líneas en MAYÚSCULAS) y los avisos ⚠ en ámbar, para leerlas de un vistazo. */
+private fun notesText(notes: String) = androidx.compose.ui.text.buildAnnotatedString {
+    notes.lines().forEachIndexed { i, line ->
+        if (i > 0) append('\n')
+        val t = line.trim()
+        val letters = t.filter { it.isLetter() }
+        val header = t.startsWith("⚠") ||
+            (!t.startsWith("•") && letters.length >= 3 && letters == letters.uppercase() && t.length <= 48)
+        if (header) withStyle(androidx.compose.ui.text.SpanStyle(color = C.accent, fontWeight = FontWeight.Bold)) { append(line) }
+        else append(line)
+    }
+}
+
+/** Franja compacta para el modo notas en grande: título, BPM y compás. Tocar abre la edición rápida. */
 @Composable
-private fun NotesArea(song: Song, show: Boolean, modifier: Modifier) {
-    if (show && song.notes.isNotBlank()) {
-        Box(
-            modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(18.dp))
-                .verticalScroll(rememberScrollState()).padding(16.dp)
-        ) {
-            T(song.notes, 21.sp, C.text, lineHeight = 29.sp)
+private fun MiniHero(song: Song, onEdit: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClick = onEdit),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val titleSize = if (song.title.length > 24) 24.sp else 30.sp
+        T(song.title, titleSize, C.text, FontWeight.Bold, display = true, maxLines = 2, lineHeight = titleSize * 1.05f, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(12.dp))
+        T(song.bpmLabel, 54.sp, C.text, FontWeight.ExtraBold, display = true, trim = true)
+        Spacer(Modifier.width(6.dp))
+        Column {
+            T("BPM", 13.sp, C.muted, FontWeight.Bold, letterSpacing = 1.sp)
+            T(song.timeSignature, 24.sp, C.accent, FontWeight.ExtraBold, display = true, trim = true)
+        }
+    }
+}
+
+@Composable
+private fun NotesArea(
+    song: Song, show: Boolean, modifier: Modifier,
+    big: Boolean = false, focus: Boolean = false, onFocus: (Boolean) -> Unit = {},
+) {
+    if (show && (song.notes.isNotBlank() || focus)) {
+        // la posición del scroll vuelve arriba al cambiar de canción
+        val scroll = androidx.compose.runtime.key(song.id) { rememberScrollState() }
+        Box(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(18.dp))) {
+            Box(Modifier.fillMaxSize().verticalScroll(scroll).padding(start = 16.dp, top = 14.dp, bottom = 16.dp, end = 52.dp)) {
+                if (song.notes.isBlank()) T("Esta canción no tiene notas.", 20.sp, C.dim)
+                else androidx.compose.material3.Text(
+                    notesText(song.notes), color = C.text, fontFamily = F.text,
+                    fontSize = if (big) 24.sp else 21.sp, lineHeight = if (big) 33.sp else 29.sp,
+                )
+            }
+            // botón para pasar a notas en grande / volver
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(6.dp).size(42.dp).clip(RoundedCornerShape(12.dp))
+                    .background(if (focus) C.accentDim else C.surface2).clickable { onFocus(!focus) },
+                contentAlignment = Alignment.Center,
+            ) { Ico(if (focus) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen, if (focus) C.accent else C.muted, 24.dp) }
         }
     } else Spacer(modifier)
 }
