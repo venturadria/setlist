@@ -7,7 +7,7 @@ APK=app/build/outputs/apk/release/app-release.apk
 NOTES=${1:-"Setlist $VER"}
 TOKEN=$(printf 'protocol=https\nhost=github.com\nusername=venturadria\n\n' | git credential fill | sed -n 's/^password=//p')
 mkdir -p dist && cp "$APK" "dist/Setlist-$VER.apk"
-BODY=$(printf '%s' "$NOTES" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.stringify(s)))')
+BODY=$(printf '%s' "$NOTES" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.stringify(s).replace(/[\u007f-\uffff]/g,c=>"\\u"+c.charCodeAt(0).toString(16).padStart(4,"0"))))')
 REL=$(curl -sf -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
   https://api.github.com/repos/venturadria/setlist/releases \
   -d "{\"tag_name\":\"v$VER\",\"target_commitish\":\"main\",\"name\":\"Setlist $VER\",\"body\":$BODY}")
