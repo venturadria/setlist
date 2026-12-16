@@ -21,6 +21,7 @@ data class Song(
     val accents: List<Int> = defaultAccents(4),
     val countIn: Int? = null,    // compases de cuenta de entrada; null = usar el valor por defecto
     val volume: Float = 1f,      // volumen del click de esta canción (0..1)
+    val sound: ClickSound? = null, // sonido propio de la canción; null = el de Ajustes
     val notes: String = "",
 ) {
     val timeSignature get() = "$beats/$unit"
@@ -37,6 +38,7 @@ data class Song(
         if (countIn != null) put("countIn", countIn)
         if (safeAccents() != defaultAccents(beats)) put("accents", JSONArray(safeAccents()))
         if (volume != 1f) put("volume", volume.toDouble())
+        if (sound != null) put("sound", sound.name)
         put("notes", notes)
     }
 
@@ -57,6 +59,7 @@ data class Song(
                 accents = acc ?: defaultAccents(beats),
                 countIn = if (o.has("countIn") && !o.isNull("countIn")) o.optInt("countIn", 1).coerceIn(0, 4) else null,
                 volume = o.optDouble("volume", 1.0).toFloat().coerceIn(0f, 1f),
+                sound = o.optString("sound", "").let { n -> ClickSound.entries.find { it.name.equals(n, ignoreCase = true) } },
                 notes = o.optString("notes", ""),
             )
         }
@@ -116,12 +119,19 @@ data class Setlist(
     }
 }
 
-enum class ClickSound(val label: String) {
-    CLASSIC("Beep clásico"),
-    WOOD("Woodblock"),
-    STICK("Click seco"),
-    COWBELL("Cencerro"),
-    HIHAT("Hi-hat"),
+enum class ClickSound(val label: String, val desc: String) {
+    WOOD("Woodblock", "Madera, cálido y definido"),
+    CLICK("Click de estudio", "Ultracorto, máxima precisión"),
+    CLASSIC("Beep digital", "El clásico de DAW"),
+    STICK("Baquetas", "Dos baquetas chocando"),
+    RIM("Aro de caja", "Cross-stick, corta mucho"),
+    CLAVE("Clave", "Brillante y afinada"),
+    COWBELL("Cencerro 808", "Se oye por encima de todo"),
+    HIHAT("Hi-hat", "Metálico y cerrado"),
+    SHAKER("Shaker", "Suave, para temas tranquilos"),
+    DRUMS("Bombo + hi-hat", "El 1 es un bombo"),
+    PING("Campana", "Limpia, muy audible"),
+    MECHANICAL("Metrónomo mecánico", "Tic-tac con campanita"),
 }
 
 data class Settings(

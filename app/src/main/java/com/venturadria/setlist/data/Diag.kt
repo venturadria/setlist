@@ -23,9 +23,23 @@ object Diag {
     private val fmt = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
     private const val MAX_BYTES = 256 * 1024
 
+    private lateinit var incFile: File
+
+    /** Algo ha ido mal: queda en el registro y cuenta como incidencia pendiente de enviar. */
+    fun incident(msg: String) {
+        log("⚠ $msg")
+        runCatching { incFile.writeText((countFile() + 1).toString()) }
+    }
+
+    private fun countFile(): Int = runCatching { incFile.readText().trim().toInt() }.getOrDefault(0)
+
+    fun pendingIncidents(): Int = countFile() +
+        (if (hasPendingCrash()) 1 else 0)
+
     fun init(ctx: Context) {
         file = File(ctx.filesDir, "diag.log")
         crashFlag = File(ctx.filesDir, "crash.pending")
+        incFile = File(ctx.filesDir, "incidents.count")
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { th, e ->
             runCatching {
@@ -55,7 +69,7 @@ object Diag {
     fun read(): String = runCatching { file.readText() }.getOrDefault("")
 
     fun hasPendingCrash(): Boolean = ::crashFlag.isInitialized && crashFlag.exists()
-    fun clearPendingCrash() { runCatching { crashFlag.delete() } }
+    fun clearPendingCrash() { runCatching { crashFlag.delete(); incFile.delete() } }
 
     /** Abre un issue de GitHub con el final del registro (la URL tiene límite de tamaño). */
     fun sendReport(ctx: Context, reason: String) {

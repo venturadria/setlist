@@ -6,42 +6,16 @@ import android.media.AudioManager
 import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.os.Process
-import com.venturadria.setlist.data.Accent
-import com.venturadria.setlist.data.ClickSound
 import com.venturadria.setlist.data.Diag
-import kotlin.math.floor
-import kotlin.math.roundToLong
-
-/** Lo que hay que tocar: se calcula a partir de la canción + ajustes. */
-data class Program(
-    val bpm: Double,
-    val beats: Int,
-    val subdivision: Int,
-    val accents: List<Int>,
-    val countInBars: Int,
-    val sound: ClickSound,
-    val accentGain: Float,
-    val beatGain: Float,
-    val subGain: Float,
-)
-
-/** Posición que se está oyendo AHORA (compensada con la latencia de salida). */
-data class Position(
-    val countIn: Boolean,
-    val countInBarsLeft: Int,
-    val bar: Int,          // compás (0 = primer compás tras la cuenta)
-    val beat: Int,         // tiempo dentro del compás
-    val sub: Int,          // subdivisión dentro del tiempo
-    val beatPhase: Float,  // 0..1 dentro del tiempo actual
-)
 
 /**
  * Motor de click:
  *  - AudioTrack en streaming (PCM float, mono) alimentado por un único hilo con prioridad URGENT_AUDIO.
- *  - Los clicks se colocan contando muestras: el tick n cae exactamente en round(n · muestrasPorTick).
- *    No hay temporizadores → no hay deriva aunque toques 3 horas.
- *  - Si Android invalida la salida (conectar/desconectar auriculares, Bluetooth, llamada…) se crea
- *    una salida nueva al vuelo y el click CONTINÚA desde la misma muestra de la línea de tiempo.
+ *  - Los clicks se colocan contando muestras (ver [Timeline]): sin temporizadores → sin deriva.
+ *  - Arranque limpio: silencio inicial corto y búfer lleno antes de sonar → el primer click nunca sale troceado.
+ *  - Cambios de tempo/compás/sonido en vivo: entran en el siguiente tiempo, sin cortar.
+ *  - Si Android invalida la salida (auriculares, Bluetooth, llamada…) se crea una salida nueva
+ *    al vuelo y el click CONTINÚA desde la misma muestra de la línea de tiempo.
  */
 class ClickEngine(private val sampleRate: Int) {
 
@@ -49,10 +23,10 @@ class ClickEngine(private val sampleRate: Int) {
     private val lock = Any()
 
     @Volatile private var track: AudioTrack? = null
-    @Volatile private var trackBase = 0L          // frame de la línea de tiempo en el que empezó la salida actual
+    @Volatile private var trackBase = 0L
     @Volatile private var thread: Thread? = null
     @Volatile private var running = false
-    @Volatile private var program: Program? = null
+    @Volatile private var timeline: Timeline? = null
     @Volatile var masterVolume: Float = 0.9f
 
     /** Se llama (desde el hilo de audio) si el motor no puede seguir. */
@@ -63,7 +37,6 @@ class ClickEngine(private val sampleRate: Int) {
     private fun createTrack(): AudioTrack {
         val minBuf = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
         // buffer holgado (≥ 200 ms) = margen contra cortes aunque el sistema vaya cargado o con pantalla apagada.
-        // No afecta al tempo ni al indicador visual (que se sincroniza con getTimestamp).
         val bufBytes = maxOf(minBuf * 4, sampleRate / 5 * 4)
         return AudioTrack.Builder()
             .setAudioAttributes(
@@ -87,17 +60,26 @@ class ClickEngine(private val sampleRate: Int) {
 
     fun start(p: Program) {
         stop()
-        program = p
+        bank.get(p.sound)   // sonido listo antes de arrancar el hilo de audio
         val t = createTrack()
+        val tl = Timeline(sampleRate, p, sampleRate * LEAD_IN_MS / 1000L)
         synchronized(lock) {
             track = t
             trackBase = 0L
+            timeline = tl
             running = true
         }
-        val th = Thread({ loop(p) }, "click-engine")
+        val th = Thread({ loop(tl) }, "click-engine")
         thread = th
         th.start()
         Diag.log("play ${p.bpm} bpm ${p.beats}x${p.subdivision} cuenta=${p.countInBars} sonido=${p.sound} sr=$sampleRate")
+    }
+
+    /** Cambia tempo/compás/sonido sin parar: se aplica en el siguiente tiempo. */
+    fun update(p: Program) {
+        if (!running) return
+        bank.get(p.sound)   // se prepara aquí, no en el hilo de audio
+        timeline?.pending = p
     }
 
     fun stop() {
@@ -114,7 +96,6 @@ class ClickEngine(private val sampleRate: Int) {
         runCatching { t?.release() }
     }
 
-    /** Sustituye la salida muerta por una nueva. Devuelve null si estamos parando. */
     private fun rebuild(old: AudioTrack, timelineFrame: Long): AudioTrack? {
         synchronized(lock) {
             if (!running) return null
@@ -129,52 +110,31 @@ class ClickEngine(private val sampleRate: Int) {
 
     private class Voice(val data: FloatArray, var pos: Int, val gain: Float)
 
-    private fun loop(p: Program) {
+    private fun loop(tl: Timeline) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         val chunk = 256
         val buf = FloatArray(chunk)
-        val sounds = bank.get(p.sound)
-        val framesPerTick = sampleRate * 60.0 / (p.bpm * p.subdivision)
-        val ticksPerBar = p.beats * p.subdivision
-        val countInTicks = p.countInBars.toLong() * ticksPerBar
         val voices = ArrayList<Voice>(8)
-        var tick = 0L
         var written = 0L
-        var nextTickFrame = 0L
         var t = track ?: return
         var lastUnderruns = 0
         var nextUnderrunCheck = sampleRate.toLong() * 2
         var rebuilds = 0
+        var started = false   // no se da play hasta tener el búfer lleno
         try {
-            t.play()
             while (running) {
                 java.util.Arrays.fill(buf, 0f)
                 val end = written + chunk
-                // programar todos los ticks que caen dentro de este bloque
-                while (nextTickFrame < end) {
-                    val offset = (nextTickFrame - written).toInt()
-                    val inCount = tick < countInTicks
-                    val t2 = if (inCount) tick else tick - countInTicks
-                    val subIdx = (t2 % p.subdivision).toInt()
-                    val beatIdx = ((t2 / p.subdivision) % p.beats).toInt()
-                    if (inCount) {
-                        if (subIdx == 0) {
-                            if (beatIdx == 0) voices += Voice(sounds.accent, -offset, p.accentGain)
-                            else voices += Voice(sounds.beat, -offset, p.beatGain)
-                        }
-                    } else {
-                        val level = p.accents.getOrElse(beatIdx) { Accent.NORMAL }
-                        if (subIdx == 0) {
-                            when (level) {
-                                Accent.STRONG -> voices += Voice(sounds.accent, -offset, p.accentGain)
-                                Accent.NORMAL -> voices += Voice(sounds.beat, -offset, p.beatGain)
-                            }
-                        } else if (level != Accent.MUTE) {
-                            voices += Voice(sounds.sub, -offset, p.subGain)
-                        }
+                while (tl.nextFrame() < end) {
+                    val ev = tl.next()
+                    if (ev.level == 0) continue
+                    val set = bank.get(ev.p.sound)
+                    val offset = (ev.frame - written).toInt()
+                    voices += when (ev.level) {
+                        3 -> Voice(set.accent, -offset, ev.p.accentGain)
+                        2 -> Voice(set.beat, -offset, ev.p.beatGain)
+                        else -> Voice(set.sub, -offset, ev.p.subGain)
                     }
-                    tick++
-                    nextTickFrame = (tick * framesPerTick).roundToLong()
                 }
                 // mezclar
                 val mv = masterVolume
@@ -196,28 +156,34 @@ class ClickEngine(private val sampleRate: Int) {
                 // escribir (con recuperación si la salida muere)
                 var off = 0
                 while (off < chunk && running) {
-                    val n = t.write(buf, off, chunk - off, AudioTrack.WRITE_BLOCKING)
-                    if (n >= 0) { off += n; continue }
+                    val mode = if (started) AudioTrack.WRITE_BLOCKING else AudioTrack.WRITE_NON_BLOCKING
+                    val n = t.write(buf, off, chunk - off, mode)
+                    if (n >= 0) {
+                        off += n
+                        if (!started && off < chunk) { t.play(); started = true }   // búfer lleno: a sonar
+                        continue
+                    }
                     if (!running) break
-                    Diag.log("salida de audio invalidada (código $n) en compás ~${(tick - countInTicks).coerceAtLeast(0) / ticksPerBar + 1}: recreando")
+                    Diag.incident("salida de audio invalidada (código $n): recreando")
                     if (++rebuilds > 20) throw IllegalStateException("demasiados fallos de salida de audio")
                     t = rebuild(t, written) ?: break
-                    off = 0   // el bloque entero va a la salida nueva
+                    started = true
+                    off = 0
                 }
                 written = end
+                if (!started && written >= sampleRate / 2) { t.play(); started = true }
 
-                // vigilar cortes (underruns): si los hay, quedan registrados
                 if (written >= nextUnderrunCheck) {
                     nextUnderrunCheck = written + sampleRate * 5L
                     val u = runCatching { t.underrunCount }.getOrDefault(0)
-                    if (u > lastUnderruns) Diag.log("⚠ underrun: ${u - lastUnderruns} nuevos (total $u)")
+                    if (u > lastUnderruns) Diag.incident("underrun (corte de audio): ${u - lastUnderruns} nuevos (total $u)")
                     lastUnderruns = u
                 }
             }
         } catch (e: Throwable) {
             if (running) {
                 running = false
-                Diag.log("ERROR motor de audio:\n${Diag.stack(e)}")
+                Diag.incident("ERROR motor de audio:\n${Diag.stack(e)}")
                 onFatal?.invoke(e.message ?: e.javaClass.simpleName)
             }
         }
@@ -225,7 +191,6 @@ class ClickEngine(private val sampleRate: Int) {
 
     private val ts = AudioTimestamp()
 
-    /** Frame de la línea de tiempo que suena ahora mismo por el altavoz/auriculares. */
     private fun audibleFrame(t: AudioTrack, base: Long): Long {
         return try {
             if (t.getTimestamp(ts)) {
@@ -239,30 +204,17 @@ class ClickEngine(private val sampleRate: Int) {
 
     fun position(): Position? {
         val t = track ?: return null
-        val p = program ?: return null
+        val tl = timeline ?: return null
         if (!running) return null
         val f = audibleFrame(t, trackBase)
         if (f < 0) return null
-        val framesPerTick = sampleRate * 60.0 / (p.bpm * p.subdivision)
-        val tickD = f / framesPerTick
-        val tick = floor(tickD).toLong()
-        val ticksPerBar = p.beats * p.subdivision
-        val countInTicks = p.countInBars.toLong() * ticksPerBar
-        val inCount = tick < countInTicks
-        val t2 = if (inCount) tick else tick - countInTicks
-        val beatsTotal = t2 / p.subdivision
-        val phase = ((tickD - (tick - (t2 % p.subdivision))) / p.subdivision).toFloat().coerceIn(0f, 1f)
-        return Position(
-            countIn = inCount,
-            countInBarsLeft = if (inCount) (p.countInBars - (tick / ticksPerBar)).toInt() else 0,
-            bar = (beatsTotal / p.beats).toInt(),
-            beat = (beatsTotal % p.beats).toInt(),
-            sub = (t2 % p.subdivision).toInt(),
-            beatPhase = phase,
-        )
+        return tl.positionAt(f)
     }
 
     companion object {
+        /** Silencio antes del primer click (la salida de audio se estabiliza al salir de reposo). */
+        const val LEAD_IN_MS = 120
+
         fun nativeRate(am: AudioManager): Int =
             am.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()?.takeIf { it in 22050..192000 } ?: 48000
     }

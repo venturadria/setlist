@@ -12,14 +12,12 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -27,44 +25,43 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.venturadria.setlist.Player
 import com.venturadria.setlist.R
+import com.venturadria.setlist.Source
 import com.venturadria.setlist.audio.Position
-import com.venturadria.setlist.data.Accent
 import com.venturadria.setlist.data.Song
 import kotlinx.coroutines.launch
 
 @Composable
 fun BoloScreen(
     player: Player,
-    updateBanner: @Composable () -> Unit,
-    onOpenList: () -> Unit,
+    banner: @Composable () -> Unit,
+    locked: Boolean,
+    onLock: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
+    onFullEditor: (Int) -> Unit,
 ) {
     val st by player.state.collectAsState()
     val setlists by player.repo.setlists.collectAsState()
@@ -72,136 +69,134 @@ fun BoloScreen(
     val sl = setlists.find { it.id == st.setlistId }
     val song = sl?.songs?.getOrNull(st.index)
     val next = sl?.songs?.getOrNull(st.index + 1)
-    var locked by remember { mutableStateOf(false) }
+    val playing = st.playing && st.source == Source.SETLIST
+    var quickEdit by remember { mutableStateOf(false) }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    // pantalla siempre encendida en modo bolo
+    // pantalla siempre encendida en modo directo
     val view = LocalView.current
     DisposableEffect(Unit) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
 
-    // posición del pulso, sincronizada con lo que se OYE (no con lo que se escribe al buffer)
-    var pos by remember { mutableStateOf<Position?>(null) }
-    LaunchedEffect(st.playing) {
-        if (!st.playing) { pos = null; return@LaunchedEffect }
-        while (true) { withFrameNanos { }; pos = player.position() }
-    }
+    val pos = rememberPosition(player, playing)
 
-    Box(Modifier.fillMaxSize().background(C.bg)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
             // --- cabecera ---
-            Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(62.dp).padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(sl?.name ?: "Sin setlist", color = C.muted, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Overline(sl?.name ?: "Sin setlist", C.muted)
                     if (sl != null && sl.songs.isNotEmpty()) {
-                        Text("${st.index + 1} / ${sl.songs.size}", color = C.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            T("${st.index + 1}", 26.sp, C.text, FontWeight.ExtraBold, display = true)
+                            T(" / ${sl.songs.size}", 18.sp, C.dim, FontWeight.Bold, display = true, modifier = Modifier.padding(bottom = 2.dp))
+                        }
                     }
                 }
                 IconBtn(R.drawable.ic_notes, { player.repo.updateSettings(settings.copy(showNotes = !settings.showNotes)) }, active = settings.showNotes)
-                IconBtn(R.drawable.ic_lock, { locked = true })
-                IconBtn(R.drawable.ic_list, onOpenList)
+                IconBtn(R.drawable.ic_lock, { onLock(true) })
                 IconBtn(R.drawable.ic_settings, onOpenSettings)
             }
-            updateBanner()
+            if (sl != null) SetlistProgress(sl.songs.size, st.index, Modifier.padding(horizontal = 18.dp))
+            banner()
 
             if (song == null) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text(
-                        if (sl == null) "No hay ningún setlist.\nCrea uno desde la lista." else "Este setlist está vacío.\nAñade canciones desde la lista.",
-                        color = C.muted, fontSize = 18.sp, textAlign = TextAlign.Center,
+                    T(
+                        if (sl == null) "No hay ningún setlist.\nCréalo en la pestaña Setlist." else "Este setlist está vacío.\nAñade canciones en la pestaña Setlist.",
+                        18.sp, C.muted, align = TextAlign.Center,
                     )
                 }
-                Controls(player, st.playing, st.index, sl?.songs?.size ?: 0, Modifier.padding(16.dp))
             } else if (landscape) {
-                Row(Modifier.weight(1f).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Row(Modifier.weight(1f).padding(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     Column(Modifier.weight(1.1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
-                        SongHeader(song, pos, compact = true)
+                        Hero(song, pos, compact = true) { quickEdit = true }
+                        Spacer(Modifier.height(10.dp))
+                        BeatIndicator(song.safeAccents(), pos, 50.dp)
+                        CountLine(pos)
                     }
-                    Column(Modifier.weight(1f).fillMaxHeight().padding(bottom = 12.dp)) {
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
                         NotesArea(song, settings.showNotes, Modifier.weight(1f))
                         NextPreview(next)
                         Spacer(Modifier.height(8.dp))
-                        Controls(player, st.playing, st.index, sl!!.songs.size, Modifier, height = 96)
+                        Controls(player, playing, st.index, sl!!.songs.size, Modifier.height(92.dp))
                     }
                 }
             } else {
-                Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                    SongHeader(song, pos, compact = false)
+                Column(Modifier.weight(1f).padding(horizontal = 18.dp)) {
+                    Spacer(Modifier.height(10.dp))
+                    Hero(song, pos, compact = false) { quickEdit = true }
                     Spacer(Modifier.height(12.dp))
+                    BeatIndicator(song.safeAccents(), pos)
+                    CountLine(pos)
                     NotesArea(song, settings.showNotes, Modifier.weight(1f))
                     NextPreview(next)
                     Spacer(Modifier.height(10.dp))
-                    Controls(player, st.playing, st.index, sl!!.songs.size, Modifier.padding(bottom = 12.dp))
+                    Controls(player, playing, st.index, sl!!.songs.size, Modifier.height(112.dp))
+                    Spacer(Modifier.height(12.dp))
                 }
             }
         }
 
-        if (locked) LockOverlay { locked = false }
+    }
+
+    if (quickEdit && song != null) {
+        QuickEditSheet(
+            song = song,
+            defaultCountIn = settings.defaultCountIn,
+            defaultSound = settings.sound,
+            onChange = { player.saveSong(st.index, it) },
+            onPreview = { player.preview(it) },
+            onFullEditor = { quickEdit = false; onFullEditor(st.index) },
+            onDismiss = { quickEdit = false },
+        )
     }
 }
 
+/** Título + BPM gigante con resplandor que late. Tocar abre la edición rápida. */
 @Composable
-private fun ColumnScope.SongHeader(song: Song, pos: Position?, compact: Boolean) {
-    val titleSize = when {
-        song.title.length > 34 -> if (compact) 26.sp else 30.sp
-        song.title.length > 20 -> if (compact) 30.sp else 36.sp
-        else -> if (compact) 36.sp else 44.sp
-    }
-    Text(song.title, color = C.text, fontSize = titleSize, lineHeight = titleSize * 1.08f, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    Spacer(Modifier.height(4.dp))
-    Row(verticalAlignment = Alignment.Bottom) {
-        Text(song.bpmLabel, color = C.text, fontSize = if (compact) 96.sp else 120.sp, lineHeight = if (compact) 96.sp else 120.sp, fontWeight = FontWeight.Black)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.padding(bottom = if (compact) 14.dp else 20.dp)) {
-            Text("BPM", color = C.muted, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text(song.timeSignature, color = C.accent, fontSize = 30.sp, fontWeight = FontWeight.Black)
-        }
-    }
-    Text(
-        listOf(subdivisionLabel(song.subdivision)).joinToString("  ·  "),
-        color = C.muted, fontSize = 17.sp, fontWeight = FontWeight.Medium,
-    )
-    Spacer(Modifier.height(14.dp))
-    BeatIndicator(song, pos)
-}
-
-@Composable
-private fun BeatIndicator(song: Song, pos: Position?) {
+private fun Hero(song: Song, pos: Position?, compact: Boolean, onEdit: () -> Unit) {
     val accents = song.safeAccents()
-    val counting = pos?.countIn == true
-    Column {
-        Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            accents.forEachIndexed { i, level ->
-                val active = pos != null && pos.beat == i
-                val strong = if (counting) i == 0 else level == Accent.STRONG
-                val base = when {
-                    !counting && level == Accent.MUTE -> C.surface
-                    strong -> C.accentDim
-                    else -> C.surface2
-                }
-                val lit = if (strong) C.accent else C.beat
-                val fade = if (active) (1f - pos!!.beatPhase * 0.85f).coerceIn(0f, 1f) else 0f
-                val color = androidx.compose.ui.graphics.lerp(base, lit, fade)
-                Box(
-                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(color)
-                        .border(1.dp, if (strong) C.accent.copy(alpha = 0.5f) else C.line, RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "${i + 1}",
-                        color = if (fade > 0.5f) Color.Black else if (level == Accent.MUTE && !counting) C.dim else C.muted,
-                        fontSize = if (accents.size > 8) 14.sp else 20.sp, fontWeight = FontWeight.Bold,
-                    )
+    val titleSize = when {
+        song.title.length > 30 -> if (compact) 28.sp else 32.sp
+        song.title.length > 18 -> if (compact) 32.sp else 38.sp
+        else -> if (compact) 38.sp else 46.sp
+    }
+    Column(
+        Modifier.fillMaxWidth().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClick = onEdit)
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            T(song.title, titleSize, C.text, FontWeight.Bold, display = true, maxLines = 2, lineHeight = titleSize * 1.02f, modifier = Modifier.weight(1f))
+            Box(Modifier.padding(top = 6.dp).size(34.dp).clip(RoundedCornerShape(10.dp)).background(C.surface2), contentAlignment = Alignment.Center) {
+                Ico(R.drawable.ic_tune, C.muted, 18.dp)
+            }
+        }
+        Box(contentAlignment = Alignment.CenterStart) {
+            PulseGlow(pos, accents, Modifier.matchParentSize())
+            Row(verticalAlignment = Alignment.Bottom) {
+                T(song.bpmLabel, if (compact) 118.sp else 156.sp, C.text, FontWeight.ExtraBold, display = true, trim = true)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.padding(bottom = 4.dp)) {
+                    T("BPM", 18.sp, C.muted, FontWeight.Bold, letterSpacing = 1.sp)
+                    T(song.timeSignature, 44.sp, C.accent, FontWeight.ExtraBold, display = true, trim = true)
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(30.dp), contentAlignment = Alignment.CenterStart) {
-            when {
-                counting -> Text("CUENTA · faltan ${pos!!.countInBarsLeft}", color = C.accent, fontSize = 18.sp, fontWeight = FontWeight.Black)
-                pos != null -> Text("Compás ${pos.bar + 1}", color = C.muted, fontSize = 15.sp)
-            }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip(subdivisionLabel(song.subdivision))
+            Chip(tempoName(song.bpm), C.dim)
+        }
+    }
+}
+
+@Composable
+private fun CountLine(pos: Position?) {
+    Box(Modifier.fillMaxWidth().height(34.dp), contentAlignment = Alignment.CenterStart) {
+        when {
+            pos?.countIn == true -> T("CUENTA · ${pos.countInBarsLeft} ${if (pos.countInBarsLeft == 1) "compás" else "compases"}", 18.sp, C.accent, FontWeight.ExtraBold, display = true, letterSpacing = 1.sp)
+            pos != null -> T("Compás ${pos.bar + 1}", 16.sp, C.muted, FontWeight.SemiBold)
         }
     }
 }
@@ -210,53 +205,49 @@ private fun BeatIndicator(song: Song, pos: Position?) {
 private fun NotesArea(song: Song, show: Boolean, modifier: Modifier) {
     if (show && song.notes.isNotBlank()) {
         Box(
-            modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(14.dp))
-                .verticalScroll(rememberScrollState()).padding(14.dp)
+            modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(18.dp))
+                .verticalScroll(rememberScrollState()).padding(16.dp)
         ) {
-            Text(song.notes, color = C.text, fontSize = 21.sp, lineHeight = 28.sp)
+            T(song.notes, 21.sp, C.text, lineHeight = 29.sp)
         }
     } else Spacer(modifier)
 }
 
 @Composable
 private fun NextPreview(next: Song?) {
-    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("SIGUIENTE", color = C.dim, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.width(10.dp))
+    Row(
+        Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(16.dp)).background(C.surface).border(1.dp, C.lineSoft, RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Overline("Siguiente")
+        Spacer(Modifier.width(12.dp))
         if (next != null) {
-            Text(next.title, color = C.muted, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text("${next.bpmLabel} BPM", color = C.muted, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            T(next.title, 18.sp, C.text, FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            T("${next.bpmLabel}", 22.sp, C.accent, FontWeight.ExtraBold, display = true)
+            T(" BPM", 13.sp, C.dim, FontWeight.Bold)
         } else {
-            Text("— fin del setlist —", color = C.dim, fontSize = 16.sp)
+            T("Fin del setlist", 16.sp, C.dim)
         }
     }
 }
 
 @Composable
-private fun Controls(player: Player, playing: Boolean, index: Int, count: Int, modifier: Modifier, height: Int = 120) {
-    Row(modifier.fillMaxWidth().height(height.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        NavButton(R.drawable.ic_prev, enabled = index > 0, modifier = Modifier.weight(0.8f)) { player.prev() }
-        Box(
-            Modifier.weight(1.5f).fillMaxHeight().clip(RoundedCornerShape(22.dp))
-                .background(if (playing) C.stop else C.accent)
-                .clickable(enabled = count > 0) { player.toggle() },
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Ico(if (playing) R.drawable.ic_stop else R.drawable.ic_play, if (playing) Color.White else Color.Black, 48.dp)
-                Spacer(Modifier.width(6.dp))
-                Text(if (playing) "STOP" else "PLAY", color = if (playing) Color.White else Color.Black, fontSize = 28.sp, fontWeight = FontWeight.Black)
-            }
-        }
-        NavButton(R.drawable.ic_next, enabled = index < count - 1, modifier = Modifier.weight(0.8f)) { player.next() }
+private fun Controls(player: Player, playing: Boolean, index: Int, count: Int, modifier: Modifier) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        NavButton(R.drawable.ic_prev, enabled = index > 0, modifier = Modifier.weight(0.75f)) { player.prev() }
+        PlayButton(playing, count > 0, Modifier.weight(1.6f).fillMaxHeight()) { player.toggle(Source.SETLIST) }
+        NavButton(R.drawable.ic_next, enabled = index < count - 1, modifier = Modifier.weight(0.75f)) { player.next() }
     }
 }
 
 @Composable
 private fun NavButton(icon: Int, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box(
-        modifier.fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(C.surface2)
-            .border(1.dp, C.line, RoundedCornerShape(22.dp))
+        modifier.fillMaxHeight().clip(RoundedCornerShape(26.dp))
+            .background(Brush.verticalGradient(listOf(C.surface3, C.surface2)))
+            .border(1.dp, C.line, RoundedCornerShape(26.dp))
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Ico(icon, if (enabled) C.text else C.dim, 44.dp) }
@@ -264,11 +255,11 @@ private fun NavButton(icon: Int, enabled: Boolean, modifier: Modifier, onClick: 
 
 /** Bloqueo anti-toques: mantener pulsado 1,2 s en cualquier sitio para desbloquear. */
 @Composable
-private fun LockOverlay(onUnlock: () -> Unit) {
+fun LockOverlay(onUnlock: () -> Unit) {
     val progress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.30f))
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
                     val job = scope.launch {
@@ -280,11 +271,11 @@ private fun LockOverlay(onUnlock: () -> Unit) {
                     scope.launch { progress.snapTo(0f) }
                 })
             },
-        contentAlignment = Alignment.BottomCenter,
+        contentAlignment = Alignment.TopCenter,
     ) {
         Row(
-            Modifier.navigationBarsPadding().padding(bottom = 150.dp).clip(RoundedCornerShape(30.dp)).background(C.surface2)
-                .border(1.dp, C.line, RoundedCornerShape(30.dp)).padding(horizontal = 18.dp, vertical = 12.dp),
+            Modifier.statusBarsPadding().padding(top = 70.dp).clip(RoundedCornerShape(30.dp)).background(C.surface2)
+                .border(1.dp, C.accent.copy(alpha = 0.4f), RoundedCornerShape(30.dp)).padding(horizontal = 18.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
@@ -295,8 +286,7 @@ private fun LockOverlay(onUnlock: () -> Unit) {
                 Ico(R.drawable.ic_lock, C.accent, 16.dp)
             }
             Spacer(Modifier.width(12.dp))
-            Text("Bloqueado · mantén pulsado para desbloquear", color = C.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            T("Bloqueado · mantén pulsado para desbloquear", 15.sp, C.text, FontWeight.SemiBold)
         }
     }
 }
-

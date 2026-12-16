@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,56 +56,44 @@ fun SettingsScreen(player: Player, onBack: () -> Unit, onCheckUpdates: () -> Uni
     val st by player.state.collectAsState()
     val scope = rememberCoroutineScope()
 
+    fun upd(n: com.venturadria.setlist.data.Settings) { repo.updateSettings(n); player.onSettingsChanged() }
+
     fun preview() {
-        if (st.playing) { player.play(); return }   // si ya suena, reinicia con el sonido nuevo
+        if (st.playing) return   // si ya suena, el cambio entra en vivo
         player.play()
         scope.launch { delay(2200); if (player.state.value.playing) player.stop() }
     }
 
-    Column(Modifier.fillMaxSize().background(C.bg)) {
+    Column(Modifier.fillMaxSize()) {
         TopBar("Ajustes", onBack = onBack)
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
-            Section("Sonido del click (toca para escucharlo)") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ClickSound.entries.forEach { snd ->
-                        val sel = snd == s.sound
-                        Row(
-                            Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(12.dp))
-                                .background(if (sel) C.accentDim else C.surface)
-                                .border(1.dp, if (sel) C.accent else C.line, RoundedCornerShape(12.dp))
-                                .clickable { repo.updateSettings(s.copy(sound = snd)); preview() }
-                                .padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(snd.label, color = if (sel) C.accent else C.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            if (sel) Text("✓", color = C.accent, fontSize = 20.sp, fontWeight = FontWeight.Black)
-                        }
-                    }
-                }
+            Section("Sonido del click por defecto · toca para escucharlo") {
+                SoundPicker(s.sound, null, { if (it != null) upd(s.copy(sound = it)) }, { player.preview(it) })
+                T("Cada canción puede tener su propio sonido (en su edición).", 13.sp, C.dim, modifier = Modifier.padding(top = 8.dp))
             }
 
             Section("Volumen") {
-                VolumeRow("General", s.masterVolume) { repo.updateSettings(s.copy(masterVolume = it)); player.applyMasterVolume() }
-                VolumeRow("Acento (tiempo 1)", s.accentVolume) { repo.updateSettings(s.copy(accentVolume = it)) }
-                VolumeRow("Tiempos", s.beatVolume) { repo.updateSettings(s.copy(beatVolume = it)) }
-                VolumeRow("Subdivisiones", s.subVolume) { repo.updateSettings(s.copy(subVolume = it)) }
-                Text("El volumen general cambia al momento; el resto se aplica al dar a play.", color = C.dim, fontSize = 13.sp)
+                VolumeRow("General", s.masterVolume) { upd(s.copy(masterVolume = it)) }
+                VolumeRow("Acento (tiempo 1)", s.accentVolume) { upd(s.copy(accentVolume = it)) }
+                VolumeRow("Tiempos", s.beatVolume) { upd(s.copy(beatVolume = it)) }
+                VolumeRow("Subdivisiones", s.subVolume) { upd(s.copy(subVolume = it)) }
+                Text("Todos los cambios se oyen al momento, incluso con el click sonando.", color = C.dim, fontSize = 13.sp)
             }
 
-            SwitchRow("Acentuar el tiempo fuerte", "Si lo apagas, todos los tiempos suenan igual.", s.accentEnabled) { repo.updateSettings(s.copy(accentEnabled = it)) }
+            SwitchRow("Acentuar el tiempo fuerte", "Si lo apagas, todos los tiempos suenan igual.", s.accentEnabled) { upd(s.copy(accentEnabled = it)) }
 
             Section("Cuenta de entrada por defecto") {
-                Segmented(listOf(0 to "No", 1 to "1 compás", 2 to "2 compases"), s.defaultCountIn, { repo.updateSettings(s.copy(defaultCountIn = it)) }, Modifier.fillMaxWidth())
+                Segmented(listOf(0 to "No", 1 to "1 compás", 2 to "2 compases"), s.defaultCountIn, { upd(s.copy(defaultCountIn = it)) }, Modifier.fillMaxWidth())
             }
 
             SwitchRow(
                 "Auto-play al pasar de canción",
                 "Con ANTERIOR/SIGUIENTE arranca sola la siguiente (con su cuenta). Si está apagado, se carga y espera a PLAY.",
                 s.autoPlay,
-            ) { repo.updateSettings(s.copy(autoPlay = it)) }
+            ) { upd(s.copy(autoPlay = it)) }
 
             Section("Que el móvil no cierre la app") {
                 val pm = ctx.getSystemService(PowerManager::class.java)
@@ -121,8 +110,9 @@ fun SettingsScreen(player: Player, onBack: () -> Unit, onCheckUpdates: () -> Uni
             }
 
             Section("Diagnóstico") {
-                ActionRow("Enviar informe de errores a Claude") { com.venturadria.setlist.data.Diag.sendReport(ctx, "informe manual") }
-                Text("Abre GitHub en el navegador con el registro de la app ya rellenado: solo tienes que pulsar enviar. Úsalo si algo suena raro o falla.", color = C.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                val inc = remember { com.venturadria.setlist.data.Diag.pendingIncidents() }
+                ActionRow(if (inc > 0) "Enviar informe ($inc incidencias nuevas)" else "Enviar informe de la app") { com.venturadria.setlist.data.Diag.sendReport(ctx, if (inc > 0) "$inc incidencias" else "informe manual") }
+                Text("La app registra sola cualquier fallo (cortes de audio, errores, cierres). Esto abre GitHub con el registro ya rellenado: solo pulsas enviar. No se envía nada sin que lo veas.", color = C.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
             }
 
             Section("Actualizaciones") {

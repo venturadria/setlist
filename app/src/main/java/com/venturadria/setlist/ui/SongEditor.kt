@@ -48,7 +48,7 @@ import com.venturadria.setlist.data.Song
 import kotlin.math.roundToInt
 
 @Composable
-fun SongEditor(initial: Song?, defaultCountIn: Int, onSave: (Song) -> Unit, onDelete: (() -> Unit)?, onCancel: () -> Unit) {
+fun SongEditor(initial: Song?, defaultCountIn: Int, player: com.venturadria.setlist.Player, onSave: (Song) -> Unit, onDelete: (() -> Unit)?, onCancel: () -> Unit) {
     val base = initial ?: Song(title = "")
     var title by remember { mutableStateOf(base.title) }
     var bpmText by remember { mutableStateOf(base.bpmLabel) }
@@ -59,6 +59,7 @@ fun SongEditor(initial: Song?, defaultCountIn: Int, onSave: (Song) -> Unit, onDe
     var countIn by remember { mutableStateOf(base.countIn) }
     var volume by remember { mutableStateOf(base.volume) }
     var notes by remember { mutableStateOf(base.notes) }
+    var sound by remember { mutableStateOf(base.sound) }
     var askDelete by remember { mutableStateOf(false) }
     val taps = remember { mutableStateListOf<Long>() }
 
@@ -80,10 +81,10 @@ fun SongEditor(initial: Song?, defaultCountIn: Int, onSave: (Song) -> Unit, onDe
         title = title.trim().ifBlank { "Sin título" },
         bpm = bpm ?: base.bpm,
         beats = beats, unit = unit, subdivision = subdivision,
-        accents = accents.toList(), countIn = countIn, volume = volume, notes = notes.trimEnd(),
+        accents = accents.toList(), countIn = countIn, volume = volume, notes = notes.trimEnd(), sound = sound,
     )
 
-    Column(Modifier.fillMaxSize().background(C.bg).imePadding()) {
+    Column(Modifier.fillMaxSize().imePadding()) {
         TopBar(if (initial == null) "Nueva canción" else "Editar canción", onBack = onCancel) {
             if (onDelete != null) IconBtn(R.drawable.ic_delete, { askDelete = true }, tint = C.stop)
             IconBtn(R.drawable.ic_check, { if (bpm != null) onSave(build()) }, tint = if (bpm != null) C.accent else C.dim)
@@ -100,8 +101,8 @@ fun SongEditor(initial: Song?, defaultCountIn: Int, onSave: (Song) -> Unit, onDe
 
             Section("Tempo") {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StepBtn("−5") { nudge(-5.0) }
-                    StepBtn("−1") { nudge(-1.0) }
+                    StepBtn("−5", Modifier.width(52.dp)) { nudge(-5.0) }
+                    StepBtn("−1", Modifier.width(52.dp)) { nudge(-1.0) }
                     OutlinedTextField(
                         bpmText, { bpmText = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(5) },
                         modifier = Modifier.weight(1f), singleLine = true, isError = bpm == null,
@@ -109,8 +110,8 @@ fun SongEditor(initial: Song?, defaultCountIn: Int, onSave: (Song) -> Unit, onDe
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         suffix = { Text("BPM", color = C.muted) },
                     )
-                    StepBtn("+1") { nudge(1.0) }
-                    StepBtn("+5") { nudge(5.0) }
+                    StepBtn("+1", Modifier.width(52.dp)) { nudge(1.0) }
+                    StepBtn("+5", Modifier.width(52.dp)) { nudge(5.0) }
                 }
                 Spacer(Modifier.height(10.dp))
                 Box(
@@ -132,9 +133,9 @@ fun SongEditor(initial: Song?, defaultCountIn: Int, onSave: (Song) -> Unit, onDe
 
             Section("Compás") {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StepBtn("−") { setBeats(beats - 1) }
+                    StepBtn("−", Modifier.width(52.dp)) { setBeats(beats - 1) }
                     Text("$beats", color = C.text, fontSize = 34.sp, fontWeight = FontWeight.Black, modifier = Modifier.width(52.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    StepBtn("+") { setBeats(beats + 1) }
+                    StepBtn("+", Modifier.width(52.dp)) { setBeats(beats + 1) }
                     Text("/", color = C.muted, fontSize = 30.sp, modifier = Modifier.padding(horizontal = 6.dp))
                     Segmented(listOf(4 to "4", 8 to "8", 2 to "2"), unit, { unit = it }, Modifier.weight(1f))
                 }
@@ -178,6 +179,10 @@ fun SongEditor(initial: Song?, defaultCountIn: Int, onSave: (Song) -> Unit, onDe
                 Slider(volume, { volume = it }, valueRange = 0.1f..1f, colors = SliderDefaults.colors(thumbColor = C.accent, activeTrackColor = C.accent))
             }
 
+            Section("Sonido de esta canción · toca para escucharlo") {
+                SoundPicker(sound, player.repo.settings.value.sound, { sound = it }, { player.preview(it) })
+            }
+
             Section("Notas") {
                 OutlinedTextField(
                     notes, { notes = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
@@ -215,10 +220,3 @@ fun Section(title: String, content: @Composable () -> Unit) {
     }
 }
 
-@Composable
-private fun StepBtn(label: String, onClick: () -> Unit) {
-    Box(
-        Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(C.surface2).border(1.dp, C.line, RoundedCornerShape(12.dp)).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { Text(label, color = C.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
-}

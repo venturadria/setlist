@@ -80,7 +80,7 @@ fun SetlistScreen(player: Player, onBack: () -> Unit, onEditSong: (Int) -> Unit)
         scope.launch {
             syncReport = try {
                 val files = Net.fetchSetlists(repo.knownShas())
-                repo.applyRemote(files).also { player.onDataChanged(false) }
+                repo.applyRemote(files).also { player.onDataChanged() }
             } catch (e: Exception) {
                 listOf("No se ha podido sincronizar (${e.message ?: "sin conexión"}).", "Todo lo que tienes en el móvil sigue intacto.")
             }
@@ -88,11 +88,11 @@ fun SetlistScreen(player: Player, onBack: () -> Unit, onEditSong: (Int) -> Unit)
         }
     }
 
-    Column(Modifier.fillMaxSize().background(C.bg)) {
+    Column(Modifier.fillMaxSize()) {
         TopBar(
             title = sl?.name ?: "Setlists",
             subtitle = sl?.let { listOf(it.band, it.date, "${it.songs.size} canciones").filter(String::isNotBlank).joinToString(" · ") },
-            onBack = onBack,
+            onBack = null,
         ) {
             Box {
                 IconBtn(R.drawable.ic_expand, { pickerOpen = true })
@@ -189,7 +189,7 @@ fun SetlistScreen(player: Player, onBack: () -> Unit, onEditSong: (Int) -> Unit)
                 TextButton({
                     confirmDelete = false
                     repo.delete(sl.id)
-                    player.onDataChanged(false)
+                    player.onDataChanged()
                     repo.setlists.value.firstOrNull()?.let { player.selectSetlist(it.id) }
                 }) { Text("Eliminar", color = C.stop, fontWeight = FontWeight.Bold) }
             },
@@ -281,7 +281,7 @@ private fun SongList(player: Player, sl: Setlist, current: Int, onEditSong: (Int
                     )
                     Text(extra.joinToString(" · "), color = C.muted, fontSize = 14.sp, maxLines = 1)
                 }
-                Text(song.bpmLabel, color = C.text, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                T(song.bpmLabel, 28.sp, if (isCurrent) C.accent else C.text, FontWeight.ExtraBold, display = true)
                 Spacer(Modifier.width(4.dp))
                 IconBtn(R.drawable.ic_edit, { onEditSong(i) }, tint = C.muted, size = 48.dp)
             }

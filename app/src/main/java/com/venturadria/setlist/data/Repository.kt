@@ -172,6 +172,10 @@ class Repository(private val ctx: Context) {
         get() = prefs.getInt("currentIndex", 0)
         set(v) = prefs.edit().putInt("currentIndex", v).apply()
 
+    var freeSong: Song
+        get() = runCatching { Song.fromJson(JSONObject(prefs.getString("freeSong", null)!!)) }.getOrElse { Song(title = "Metrónomo", bpm = 100.0) }
+        set(v) = prefs.edit().putString("freeSong", v.toJson().toString()).apply()
+
     var lastUpdateCheck: Long
         get() = prefs.getLong("lastUpdateCheck", 0)
         set(v) = prefs.edit().putLong("lastUpdateCheck", v).apply()
