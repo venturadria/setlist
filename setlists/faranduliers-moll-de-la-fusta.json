@@ -1,0 +1,169 @@
+{
+  "name": "Moll de la Fusta",
+  "band": "Les Faranduliers",
+  "date": "20 y 22 dic 2026",
+  "songs": [
+    {
+      "title": "The Wellerman",
+      "bpm": 120,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "⚠ BPM NO ESTABLECIDO\n• Empieza ambiente (bajo + olas + teclado), luego piano 1 nota y voz 1 + fist\n• Va sumando: voces 1+2, bongos + violín, voces 1-4 + piano base, vientos\n• Entra la batería en la 2ª parte: voz 1 + fist + DRUMS\n• Final TUTTI: voces 1-4 + M + fist + DRUMS"
+    },
+    {
+      "title": "Feeling Good",
+      "bpm": 73,
+      "timeSignature": "2/4",
+      "subdivision": 3,
+      "notes": "Blues 6/8 · 73 BPM (click a negra con puntillo, tresillos = corcheas)\n• Solo instrumental a mitad de tema\n• Sube de tono tras el solo"
+    },
+    {
+      "title": "It Don't Mean a Thing",
+      "bpm": 215,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "Charleston · 215 BPM\n• Inici amb aro acompanyant veu i piano\n• Petita pausa abans d'entrar a ritme tema\n• Final crescendo començant molt abaix\n• Final obert amb tombs"
+    },
+    {
+      "title": "Skyfall",
+      "bpm": 75,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "• Empieza piano solo, luego piano + voz\n• Entra guitarra + hihat, luego bajo\n• TUTTI en «Let the sky fall»\n• Entra caja en «where we start»\n• Final con STOP en Fm"
+    },
+    {
+      "title": "A Little Less Conversation",
+      "bpm": 110,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "• Entro jo amb break libre\n• Parada en sec principi\n• Final parada en seco + final obert"
+    },
+    {
+      "title": "Jumping Jack Flash",
+      "bpm": 140,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "(i was boorrn, jampin jack flash to the cascas caasss)\n• DONO ENTRADA (1 2 3 4) 140BPM\n• Marcar tot campana"
+    },
+    {
+      "title": "I Wish I Knew How It Would Be to Be Free",
+      "bpm": 130,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "Recitado inicial en vals 3/4 a 180 · luego 4/4 a 130 (el click va a 130)\n• Clásico"
+    },
+    {
+      "title": "Sweet Home Chicago",
+      "bpm": 135,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "Shuffle blues · 135 BPM\n• Entra piano\n• Blues trankilon\n• Final parada en seco + final obert"
+    },
+    {
+      "title": "Mashup 70's",
+      "bpm": 125,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "September / Video Kills / Rasputin / Gimme\nCONTROLAR I MANTENIR TEMPO\n\nSEPTEMBER\n• DONO ENTRADA 125BPM\n• Entrada doblant ritme discofunk a charles tancat\n• Dadurus a campana\n• Tornem a ritme base a ritme\n\nOH HAPPY DAY\n• Ritme disco tancat sense caixa\n\nVIDEO KILLS\n• Charles tancat sense bombo\n• Entra bombo a negres amb veu\n• Estribillo a campana\n\nRASPUTIN\n• Entra baix lokissimo, doblo ritme disco a ride\n• Amb veu tornem a charles\n\nGIMME (Controlar tempo)\n• Doblem charles tancat sense caixa\n• Parada amb veu (amb cops junto a voz)\n\nYYY VUELTA A SEPTEMBER\n• 1 roda, matem amb plats"
+    },
+    {
+      "title": "Dancing in the Moonlight",
+      "bpm": 120,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "⚠ BPM NO ESTABLECIDO\n• Entra piano"
+    },
+    {
+      "title": "Sweet Child o' Devil",
+      "bpm": 120,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "⚠ BPM NO ESTABLECIDO\n(breaks!)\n• Entra Carlos (marcar tempo en platos)\n• Entro després de guitarra\n• Oooh oooh / Paron / Break 1 compàs i entra Saxo\n• 2 compassos break a entrada segundo tema"
+    },
+    {
+      "title": "Space Oddity",
+      "bpm": 75,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "Soul · 75 BPM\n• Intro scissorhands\n• Instrumental de 12 tiempos tras la primera estrofa\n• Bridge con E-Piano (dos veces)\n• Final con fade away"
+    },
+    {
+      "title": "Mr Blue Sky",
+      "bpm": 120,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "⚠ BPM NO ESTABLECIDO\n• Solo tras la primera parte\n• Parte robótica: «Mr Blue Sky, Mr Blue Sky…»\n• Final: «Lo looo, lolorolooo…»"
+    },
+    {
+      "title": "Cryin'",
+      "bpm": 105,
+      "timeSignature": "6/8",
+      "subdivision": 1,
+      "accents": [2, 1, 1, 2, 1, 1],
+      "notes": "105 BPM contando 1 2 3 | 1 2 3 (el PDF del grupo pone 6/8 a 65)\n• DONO ENTRADA ( 1 2 3 | 1 2 3 | 1 ....) 105BPM"
+    },
+    {
+      "title": "Lust for Valerie on Sunshine",
+      "bpm": 200,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "200 BPM (el PDF del grupo pone 100, a medio tiempo)\n• DONO ENTRADA AMB RITME 200BPM\n• Charles obert\n   CHA      CHA      CHA\n   BOM BOM BOM  BOMBOM | | BOMBOM\n• VALERIE: Al acabar 2 compassos, parar i entrar amb veu a VALERIE"
+    },
+    {
+      "title": "Echo de menos / Sorpresas de la vida",
+      "bpm": 106,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "Rumba flamenca · 106 BPM\n• Dono entrada 1 2 3 caixa"
+    },
+    {
+      "title": "The Best",
+      "bpm": 120,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "⚠ BPM NO ESTABLECIDO\n• Charles corcheas\n• Bombo negres"
+    },
+    {
+      "title": "Medley Bailoteo",
+      "bpm": 130,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "Disco 90's · 130 BPM\n• Intro piano blues, luego guitarra + hihat\n• Carlos: drums + bajo + guitarra; piano con toques funky\n• Base funky con 2as voces de Maria; luego sigue funk-rock\n• TUTTI en «Y tú bailando»; STOP en Bb en «Haaay un rayo»\n• Parte final: base drums + acordes de guitarra; TUTTI en «Mi pedazo de sol»\n• STOP con acordes solos en «El día que te conocí», vuelve TUTTI\n• Final con ritardando y acorde suave"
+    },
+    {
+      "title": "Megamashup",
+      "bpm": 110,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "Another One Bites the Dust / Rappers Delight / Uptown Funk · 110 BPM\nMoooolt de groove, ritme pesat, jugar amb bombo\n\nANOTHER ONE BITES THE DUST\n\nUPTOWN FUNKY\n• Sense caixa fins entrar veu\n\nRAPPERS DELIGHT"
+    },
+    {
+      "title": "Starman",
+      "bpm": 120,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "⚠ BPM NO ESTABLECIDO"
+    },
+    {
+      "title": "Illes & Proud Mary",
+      "bpm": 170,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "⚠ ILLES: BPM NO ESTABLECIDO · el click va a 170 (Proud Mary; el PDF del grupo pone 160)\n\nILLES\n• Entrada amb aro\n• Passem a ritme rock base amb caixa\n\nPROUD MARY\n• DONO ENTRADA ( 1 2 3 4 ) 170BPM"
+    },
+    {
+      "title": "Sweet Caroline",
+      "bpm": 120,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "⚠ BPM NO ESTABLECIDO"
+    },
+    {
+      "title": "Christmashup",
+      "bpm": 205,
+      "timeSignature": "4/4",
+      "subdivision": 1,
+      "notes": "Charleston · 205 BPM\n• Intro con baquetas + piano\n• Carlos con drums + bajo + guitarra\n• Jingle Bells: drums con intensidad en el solo de piano\n• STOP antes de I Got Rhythm (voz Mary, baquetas + piano), luego TUTTI\n• BREAK de 2 compases al final de I Got Rhythm\n• Last Christmas: TUTTI + vientos\n• Blanc Nadal final: crescendo, STOP, luego TUTTI\n• Final: acorde en el 2º tiempo!"
+    }
+  ]
+}

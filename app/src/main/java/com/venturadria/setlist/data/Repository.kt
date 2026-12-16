@@ -87,6 +87,16 @@ class Repository(private val ctx: Context) {
             val text = runCatching { ctx.assets.open("setlists/$name").bufferedReader().readText() }.getOrNull() ?: continue
             val s = runCatching { Setlist.fromJson(JSONObject(text), name.removeSuffix(".json")) }.getOrNull() ?: continue
             save(s.copy(sync = SyncInfo(remoteFile = name, remoteSha = gitBlobSha(text), dirty = false)))
+            adoptIfDemo(s.id)
+        }
+    }
+
+    /** Si lo que hay abierto es el setlist de ejemplo (o nada), abre el setlist real que acaba de llegar. */
+    private fun adoptIfDemo(id: String) {
+        val cur = currentSetlistId?.let { get(it) }
+        if (cur == null || (cur.name == "Ejemplo" && cur.sync.remoteFile == null)) {
+            currentSetlistId = id
+            currentIndex = 0
         }
     }
 
