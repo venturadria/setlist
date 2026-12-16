@@ -72,6 +72,7 @@ fun BoloScreen(
     val next = sl?.songs?.getOrNull(st.index + 1)
     val playing = st.playing && st.source == Source.SETLIST
     var quickEdit by remember { mutableStateOf(false) }
+    var picker by remember { mutableStateOf(false) }
     var notesFocus by remember { mutableStateOf(player.repo.notesFocus) }
     val setFocus: (Boolean) -> Unit = { on ->
         notesFocus = on
@@ -93,14 +94,20 @@ fun BoloScreen(
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             // --- cabecera ---
             Row(Modifier.fillMaxWidth().height(62.dp).padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Overline(sl?.name ?: "Sin setlist", C.muted)
-                    if (sl != null && sl.songs.isNotEmpty()) {
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            T("${st.index + 1}", 26.sp, C.text, FontWeight.ExtraBold, display = true)
-                            T(" / ${sl.songs.size}", 18.sp, C.dim, FontWeight.Bold, display = true, modifier = Modifier.padding(bottom = 2.dp))
+                Row(
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp)).clickable(enabled = sl != null && sl.songs.isNotEmpty()) { picker = true },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Overline(sl?.name ?: "Sin setlist", C.muted)
+                        if (sl != null && sl.songs.isNotEmpty()) {
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                T("${st.index + 1}", 26.sp, C.text, FontWeight.ExtraBold, display = true)
+                                T(" / ${sl.songs.size}", 18.sp, C.dim, FontWeight.Bold, display = true, modifier = Modifier.padding(bottom = 2.dp))
+                            }
                         }
                     }
+                    if (sl != null && sl.songs.isNotEmpty()) Ico(R.drawable.ic_expand, C.muted, 26.dp)
                 }
                 IconBtn(R.drawable.ic_notes, {
                     val show = !settings.showNotes
@@ -110,7 +117,7 @@ fun BoloScreen(
                 IconBtn(R.drawable.ic_lock, { onLock(true) })
                 IconBtn(R.drawable.ic_settings, onOpenSettings)
             }
-            if (sl != null) SetlistProgress(sl.songs.size, st.index, Modifier.padding(horizontal = 18.dp))
+            if (sl != null) SetlistProgress(sl.songs.size, st.index, Modifier.padding(horizontal = 18.dp).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { if (sl.songs.isNotEmpty()) picker = true })
             banner()
 
             if (song == null) {
@@ -128,7 +135,7 @@ fun BoloScreen(
                         Spacer(Modifier.height(10.dp))
                         BeatIndicator(song.safeAccents(), pos, 40.dp)
                         Spacer(Modifier.weight(1f))
-                        NextPreview(next)
+                        NextPreview(next) { picker = true }
                         Spacer(Modifier.height(8.dp))
                         Controls(player, playing, st.index, sl!!.songs.size, Modifier.height(80.dp))
                     }
@@ -143,7 +150,7 @@ fun BoloScreen(
                     BeatIndicator(song.safeAccents(), pos, 34.dp)
                     Spacer(Modifier.height(10.dp))
                     NotesArea(song, true, Modifier.weight(1f), big = true, focus = true, onFocus = setFocus)
-                    NextPreview(next)
+                    NextPreview(next) { picker = true }
                     Spacer(Modifier.height(10.dp))
                     Controls(player, playing, st.index, sl!!.songs.size, Modifier.height(84.dp))
                     Spacer(Modifier.height(12.dp))
@@ -158,7 +165,7 @@ fun BoloScreen(
                     }
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         NotesArea(song, settings.showNotes, Modifier.weight(1f), onFocus = setFocus)
-                        NextPreview(next)
+                        NextPreview(next) { picker = true }
                         Spacer(Modifier.height(8.dp))
                         Controls(player, playing, st.index, sl!!.songs.size, Modifier.height(92.dp))
                     }
@@ -171,7 +178,7 @@ fun BoloScreen(
                     BeatIndicator(song.safeAccents(), pos)
                     CountLine(pos)
                     NotesArea(song, settings.showNotes, Modifier.weight(1f), onFocus = setFocus)
-                    NextPreview(next)
+                    NextPreview(next) { picker = true }
                     Spacer(Modifier.height(10.dp))
                     Controls(player, playing, st.index, sl!!.songs.size, Modifier.height(112.dp))
                     Spacer(Modifier.height(12.dp))
@@ -179,6 +186,16 @@ fun BoloScreen(
             }
         }
 
+    }
+
+    if (picker && sl != null && sl.songs.isNotEmpty()) {
+        SongPickerSheet(
+            setlist = sl,
+            current = st.index,
+            // igual que el botón "siguiente": carga la canción y arranca solo si está activado el autoplay
+            onPick = { i -> picker = false; if (i != st.index) player.load(i, autoStart = settings.autoPlay) },
+            onDismiss = { picker = false },
+        )
     }
 
     if (quickEdit && song != null) {
@@ -299,9 +316,10 @@ private fun NotesArea(
 }
 
 @Composable
-private fun NextPreview(next: Song?) {
+private fun NextPreview(next: Song?, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(16.dp)).background(C.surface).border(1.dp, C.lineSoft, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
