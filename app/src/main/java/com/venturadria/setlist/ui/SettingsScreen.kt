@@ -120,6 +120,11 @@ fun SettingsScreen(player: Player, onBack: () -> Unit, onCheckUpdates: () -> Uni
                 }
             }
 
+            Section("Diagnóstico") {
+                ActionRow("Enviar informe de errores a Claude") { com.venturadria.setlist.data.Diag.sendReport(ctx, "informe manual") }
+                Text("Abre GitHub en el navegador con el registro de la app ya rellenado: solo tienes que pulsar enviar. Úsalo si algo suena raro o falla.", color = C.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+
             Section("Actualizaciones") {
                 ActionRow("Buscar actualizaciones") { onCheckUpdates() }
                 if (updateStatus != null) Text(updateStatus, color = C.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))

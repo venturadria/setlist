@@ -37,6 +37,12 @@ class Player(private val ctx: Context, val repo: Repository) {
     val state: StateFlow<PlayerState> = _state.asStateFlow()
 
     init {
+        engine.onFatal = { msg ->
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                com.venturadria.setlist.data.Diag.log("motor parado por error: $msg")
+                stop()
+            }
+        }
         val id = repo.currentSetlistId?.takeIf { repo.get(it) != null } ?: repo.setlists.value.firstOrNull()?.id
         _state.value = PlayerState(id, repo.currentIndex.coerceIn(0, ((repo.get(id)?.songs?.size ?: 1) - 1).coerceAtLeast(0)))
     }
@@ -59,6 +65,7 @@ class Player(private val ctx: Context, val repo: Repository) {
         val i = index.coerceIn(0, sl.songs.size - 1)
         _state.value = _state.value.copy(index = i)
         repo.currentIndex = i
+        com.venturadria.setlist.data.Diag.log("carga ${i + 1}/${sl.songs.size}: ${sl.songs[i].title} (${sl.songs[i].bpmLabel} bpm) auto=$autoStart")
         if (autoStart) play() else stop()
     }
 
@@ -90,16 +97,20 @@ class Player(private val ctx: Context, val repo: Repository) {
             subGain = st.subVolume * s.volume,
         )
         engine.masterVolume = st.masterVolume
-        engine.start(prog)
+        try { engine.start(prog) } catch (e: Exception) {
+            com.venturadria.setlist.data.Diag.log("no se pudo arrancar el audio:\n${com.venturadria.setlist.data.Diag.stack(e)}")
+            stop(); return
+        }
         wakeLock.acquire(6 * 60 * 60 * 1000L)
         _state.value = _state.value.copy(playing = true)
-        ContextCompat.startForegroundService(ctx, Intent(ctx, MetronomeService::class.java))
+        runCatching { ContextCompat.startForegroundService(ctx, Intent(ctx, MetronomeService::class.java)) }
+            .onFailure { com.venturadria.setlist.data.Diag.log("servicio en primer plano no arrancado: $it") }
     }
 
     fun stop() {
         engine.stop()
         if (wakeLock.isHeld) wakeLock.release()
-        if (_state.value.playing) _state.value = _state.value.copy(playing = false)
+        if (_state.value.playing) { _state.value = _state.value.copy(playing = false); com.venturadria.setlist.data.Diag.log("stop") }
     }
 
     /** Tras editar canciones/setlists: reajusta índices y, si sonaba la actual, la recarga. */

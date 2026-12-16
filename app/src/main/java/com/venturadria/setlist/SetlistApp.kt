@@ -12,6 +12,7 @@ class SetlistApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.venturadria.setlist.data.Diag.init(this)
         repo = Repository(this)
         player = Player(this, repo)
     }

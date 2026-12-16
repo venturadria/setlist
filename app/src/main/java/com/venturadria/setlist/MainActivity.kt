@@ -86,6 +86,17 @@ class MainActivity : ComponentActivity() {
                 }
 
                 LaunchedEffect(Unit) { checkUpdates(false) }
+                var crashAsk by androidx.compose.runtime.remember { mutableStateOf(com.venturadria.setlist.data.Diag.hasPendingCrash()) }
+                if (crashAsk) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { crashAsk = false; com.venturadria.setlist.data.Diag.clearPendingCrash() },
+                        containerColor = C.surface,
+                        title = { Text("La app se cerró por un error") },
+                        text = { Text("¿Enviar el informe? Se abrirá GitHub con el registro ya rellenado; solo tienes que pulsar enviar.") },
+                        confirmButton = { androidx.compose.material3.TextButton({ crashAsk = false; com.venturadria.setlist.data.Diag.sendReport(this@MainActivity, "cierre inesperado") }) { Text("Enviar", color = C.accent, fontWeight = FontWeight.Bold) } },
+                        dismissButton = { androidx.compose.material3.TextButton({ crashAsk = false; com.venturadria.setlist.data.Diag.clearPendingCrash() }) { Text("Ahora no", color = C.muted) } },
+                    )
+                }
                 androidx.compose.runtime.SideEffect { keysActive = screen == Screen.Bolo }
 
                 BackHandler(enabled = screen != Screen.Bolo) {
