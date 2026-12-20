@@ -242,6 +242,41 @@ class Repository(private val ctx: Context) : LocalStore {
     )
 
     fun updateSettings(s: Settings) {
+        val old = _settings.value
+        val now = System.currentTimeMillis()
+        val changed = sharedOf(old).filter { (k, v) -> sharedOf(s)[k] != v }.keys
+        if (changed.isNotEmpty()) prefs.edit().apply { changed.forEach { putLong("setAt:$it", now) } }.apply()
+        writeSettings(s)
+        if (changed.isNotEmpty()) onLocalChange?.invoke()
+    }
+
+    /** Ajustes que comparten todos los móviles (los volúmenes no: cada móvil suena por un sitio). */
+    private fun sharedOf(s: Settings) = mapOf(
+        "sound" to s.sound.name,
+        "accentEnabled" to s.accentEnabled.toString(),
+        "defaultCountIn" to s.defaultCountIn.toString(),
+        "autoPlay" to s.autoPlay.toString(),
+    )
+
+    override fun sharedSettings(): Map<String, Pair<String, Long>> =
+        sharedOf(_settings.value).mapValues { (k, v) -> v to prefs.getLong("setAt:$k", 0) }
+
+    override fun applySharedSettings(values: Map<String, Pair<String, Long>>) {
+        var s = _settings.value
+        for ((k, v) in values) {
+            s = when (k) {
+                "sound" -> ClickSound.entries.find { it.name == v.first }?.let { s.copy(sound = it) } ?: s
+                "accentEnabled" -> s.copy(accentEnabled = v.first.toBoolean())
+                "defaultCountIn" -> v.first.toIntOrNull()?.let { s.copy(defaultCountIn = it.coerceIn(0, 4)) } ?: s
+                "autoPlay" -> s.copy(autoPlay = v.first.toBoolean())
+                else -> s
+            }
+        }
+        prefs.edit().apply { values.forEach { (k, v) -> putLong("setAt:$k", v.second) } }.apply()
+        writeSettings(s)
+    }
+
+    private fun writeSettings(s: Settings) {
         _settings.value = s
         prefs.edit()
             .putString("sound", s.sound.name)

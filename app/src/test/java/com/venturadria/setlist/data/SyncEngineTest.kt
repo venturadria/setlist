@@ -33,6 +33,10 @@ class FakePhone(override val deviceName: String, val remote: FakeRemote) : Local
     var list = mutableListOf<Setlist>()
     val bases = HashMap<String, String>()
     val deletes = HashMap<String, String>()
+    val settings = HashMap<String, Pair<String, Long>>()
+    override fun sharedSettings() = settings.toMap()
+    override fun applySharedSettings(values: Map<String, Pair<String, Long>>) { settings.putAll(values) }
+    fun setSetting(k: String, v: String) { settings[k] = v to ++clock }
     override var unified = false
     override var adopted = false
     override var snapshotSha: String? = null
@@ -178,6 +182,23 @@ class SyncEngineTest {
         assertTrue(repo.files.containsKey("moviles/xiaomi-redmi.json"))
         assertTrue(repo.files.keys.none { it.startsWith("setlists/") })
         assertEquals(1, p.list.size)
+    }
+
+    @Test fun ajustesCompartidosGanaElCambioMasReciente() {
+        a.settings["sound"] = "WOOD" to 0L; a.settings["autoPlay"] = "false" to 0L
+        b.settings["sound"] = "CLICK" to 0L; b.settings["autoPlay"] = "false" to 0L
+        a.sync(); b.sync()
+        // empate (nadie ha tocado nada): se queda lo primero que llegó a GitHub
+        assertEquals("WOOD", b.settings["sound"]!!.first)
+        b.clock = 9000
+        b.setSetting("sound", "COWBELL")
+        a.setSetting("autoPlay", "true")
+        b.sync(); a.sync(); b.sync()
+        for (p in listOf(a, b)) {
+            assertEquals("COWBELL", p.settings["sound"]!!.first)
+            assertEquals("true", p.settings["autoPlay"]!!.first)
+        }
+        assertTrue(gh.files.containsKey("ajustes.json"))
     }
 
     @Test fun otroMovilSeAdelantaYSeReintenta() {

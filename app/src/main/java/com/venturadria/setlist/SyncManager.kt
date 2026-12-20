@@ -90,6 +90,7 @@ class SyncManager(private val repo: Repository, private val player: Player) {
                 val playingId = if (st.playing && st.source == Source.SETLIST) st.setlistId else null
                 val r = SyncEngine(GitHubStore(token), repo).sync(deferId = playingId)
                 if (r.changedLocal) main.post { player.onDataChanged() }
+                if (r.changedSettings) main.post { player.onSettingsChanged() }
                 if (r.pushed > 0 || r.changedLocal) Diag.log("sync: subidos ${r.pushed}, cambios recibidos ${r.changedLocal}, pendientes ${r.pending}")
                 when (r.result) {
                     SyncEngine.Result.WAITING_UNIFY -> Status(Phase.WAITING_UNIFY, System.currentTimeMillis())

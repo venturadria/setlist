@@ -33,6 +33,10 @@ interface LocalStore {
     /** Setlists borrados en este móvil que hay que borrar en GitHub: fichero → sha que se conocía. */
     fun pendingDeletes(): Map<String, String>
     fun clearPendingDelete(file: String)
+    /** Ajustes que se comparten entre móviles: clave → (valor, cuándo se cambió en ms). */
+    fun sharedSettings(): Map<String, Pair<String, Long>>
+    /** Aplica ajustes que vienen de otro móvil (con su fecha, para no volver a subirlos). */
+    fun applySharedSettings(values: Map<String, Pair<String, Long>>)
     var unified: Boolean
     var adopted: Boolean
     var snapshotSha: String?
@@ -52,7 +56,7 @@ class SyncEngine(private val remote: RemoteStore, private val local: LocalStore)
 
     enum class Result { WAITING_UNIFY, OK }
 
-    data class Report(val result: Result, val changedLocal: Boolean, val pushed: Int, val pending: Int)
+    data class Report(val result: Result, val changedLocal: Boolean, val pushed: Int, val pending: Int, val changedSettings: Boolean = false)
 
     /**
      * Una pasada completa. [deferId] = setlist que está sonando: si llega un cambio suyo de otro móvil
@@ -60,15 +64,48 @@ class SyncEngine(private val remote: RemoteStore, private val local: LocalStore)
      */
     fun sync(deferId: String? = null): Report {
         uploadSnapshot()
+        val root = remote.list("")
         if (!local.unified) {
-            val estado = remote.list("").find { it.name == "estado.json" }
+            val estado = root.find { it.name == "estado.json" }
             local.unified = estado != null && JSONObject(remote.read(estado.sha)).optBoolean("unificado", false)
             if (!local.unified) return Report(Result.WAITING_UNIFY, false, 0, 0)
         }
         val entries = remote.list("setlists").filter { it.name.endsWith(".json") }
         var changed = false
         if (!local.adopted) { changed = adopt(entries) or changed; local.adopted = true }
-        return reconcile(entries, deferId, changed)
+        val changedSettings = syncSettings(root.find { it.name == "ajustes.json" })
+        return reconcile(entries, deferId, changed).copy(changedSettings = changedSettings)
+    }
+
+    /**
+     * Ajustes compartidos (ajustes.json): por cada ajuste gana el cambio más reciente.
+     * Los volúmenes NO van aquí: dependen de cada móvil (auriculares, minijack…).
+     */
+    private fun syncSettings(entry: RemoteStore.Entry?): Boolean {
+        val rem = HashMap<String, Pair<String, Long>>()
+        if (entry != null) runCatching {
+            val o = JSONObject(remote.read(entry.sha))
+            for (k in o.keys()) o.optJSONObject(k)?.let { rem[k] = it.optString("value") to it.optLong("updatedAt", 0) }
+        }
+        val loc = local.sharedSettings()
+        val merged = HashMap(rem)
+        val toApply = HashMap<String, Pair<String, Long>>()
+        for ((k, l) in loc) {
+            val r = rem[k]
+            when {
+                r == null || l.second > r.second -> merged[k] = l          // lo de aquí es más nuevo: se sube
+                r.first != l.first || r.second != l.second -> toApply[k] = r   // lo de GitHub es más nuevo (o empate): se aplica aquí
+            }
+        }
+        if (merged != rem) {
+            val text = JSONObject().apply {
+                merged.toSortedMap().forEach { (k, v) -> put(k, JSONObject().put("value", v.first).put("updatedAt", v.second)) }
+            }.toString(2) + "\n"
+            try { remote.write("ajustes.json", text, entry?.sha, "Ajustes (${local.deviceName})") }
+            catch (_: RemoteStore.Conflict) { /* otro móvil se ha adelantado: siguiente pasada */ }
+        }
+        if (toApply.isNotEmpty()) local.applySharedSettings(toApply)
+        return toApply.any { (k, v) -> loc[k]?.first != v.first }
     }
 
     /**
