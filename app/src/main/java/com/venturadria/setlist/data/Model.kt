@@ -23,7 +23,11 @@ data class Song(
     val volume: Float = 1f,      // volumen del click de esta canción (0..1)
     val sound: ClickSound? = null, // sonido propio de la canción; null = el de Ajustes
     val notes: String = "",
+    val updatedAt: Long = 0,     // última edición (ms); decide los conflictos al sincronizar
 ) {
+    /** Mismo contenido, sin contar la fecha de edición. */
+    fun sameAs(o: Song?) = o != null && copy(updatedAt = 0) == o.copy(updatedAt = 0)
+
     val timeSignature get() = "$beats/$unit"
     val bpmLabel: String get() = if (bpm % 1.0 == 0.0) bpm.toInt().toString() else "%.1f".format(bpm)
 
@@ -31,6 +35,8 @@ data class Song(
     fun safeAccents(): List<Int> = List(beats) { i -> accents.getOrElse(i) { if (i == 0) Accent.STRONG else Accent.NORMAL } }
 
     fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        if (updatedAt > 0) put("updatedAt", updatedAt)
         put("title", title)
         put("bpm", if (bpm % 1.0 == 0.0) bpm.toInt() else bpm)
         put("timeSignature", timeSignature)
@@ -51,6 +57,8 @@ data class Song(
             val unit = ts.getOrNull(1)?.trim()?.toIntOrNull()?.takeIf { it in listOf(2, 4, 8, 16) } ?: 4
             val acc = o.optJSONArray("accents")?.let { a -> List(a.length()) { a.optInt(it, 1).coerceIn(0, 2) } }
             return Song(
+                id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
+                updatedAt = o.optLong("updatedAt", 0),
                 title = o.optString("title", "Sin título"),
                 bpm = o.optDouble("bpm", 120.0).coerceIn(20.0, 400.0),
                 beats = beats,

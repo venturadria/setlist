@@ -12,8 +12,8 @@ val signingProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
-val appVersionCode = 5
-val appVersionName = "1.1.2"
+val appVersionCode = 6
+val appVersionName = "1.2.0"
 
 android {
     namespace = "com.venturadria.setlist"
@@ -26,6 +26,7 @@ android {
         versionCode = appVersionCode
         versionName = appVersionName
         buildConfigField("String", "GITHUB_REPO", "\"venturadria/setlist\"")
+        buildConfigField("String", "DATA_REPO", "\"venturadria/setlist-datos\"")
     }
 
     signingConfigs {
@@ -82,4 +83,5 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")   // org.json real (el de android.jar en los tests es un stub)
 }

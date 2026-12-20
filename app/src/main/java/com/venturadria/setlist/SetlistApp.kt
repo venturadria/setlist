@@ -8,6 +8,8 @@ class SetlistApp : Application() {
         private set
     lateinit var player: Player
         private set
+    lateinit var sync: SyncManager
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -15,6 +17,7 @@ class SetlistApp : Application() {
         com.venturadria.setlist.data.Diag.init(this)
         repo = Repository(this)
         player = Player(this, repo)
+        sync = SyncManager(repo, player)
     }
 
     companion object {

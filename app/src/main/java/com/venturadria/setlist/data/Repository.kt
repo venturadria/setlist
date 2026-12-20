@@ -12,9 +12,15 @@ import java.security.MessageDigest
  * Todo vive en local (filesDir/setlists/ (ficheros .json) + SharedPreferences).
  * Cada escritura es atómica (fichero temporal + rename) para no corromper nada si se corta.
  */
-class Repository(private val ctx: Context) {
+class Repository(private val ctx: Context) : LocalStore {
     private val dir = File(ctx.filesDir, "setlists").apply { mkdirs() }
     private val prefs = ctx.getSharedPreferences("setlist", Context.MODE_PRIVATE)
+    /** La clave de GitHub va aparte y fuera de las copias de seguridad (ver res/xml/backup_rules.xml). */
+    private val secret = ctx.getSharedPreferences("sync_secret", Context.MODE_PRIVATE)
+    private val lock = Any()
+
+    /** Avisa a la sincronización de que el usuario ha cambiado algo. */
+    var onLocalChange: (() -> Unit)? = null
 
     private val _setlists = MutableStateFlow<List<Setlist>>(emptyList())
     val setlists: StateFlow<List<Setlist>> = _setlists.asStateFlow()
@@ -55,22 +61,36 @@ class Repository(private val ctx: Context) {
     }
 
     /** Guarda sin tocar la marca de cambios (uso interno / sincronización). */
-    private fun save(s: Setlist) {
+    private fun save(s: Setlist) = synchronized(lock) {
         writeFile(s)
         val cur = _setlists.value
         _setlists.value = if (cur.any { it.id == s.id }) cur.map { if (it.id == s.id) s else it } else cur + s
         persistOrder()
     }
 
-    /** Guarda un cambio hecho por el usuario en el móvil. */
-    fun update(s: Setlist) = save(s.copy(sync = s.sync.copy(dirty = true)))
+    /** Guarda un cambio hecho por el usuario en el móvil (marca qué canciones han cambiado y cuándo). */
+    fun update(s: Setlist) {
+        synchronized(lock) {
+            val stamped = SyncEngine.stampEdits(get(s.id), s, System.currentTimeMillis())
+            save(stamped.copy(sync = stamped.sync.copy(dirty = true)))
+        }
+        onLocalChange?.invoke()
+    }
 
     fun delete(id: String) {
-        val s = _setlists.value.find { it.id == id } ?: return
-        File(dir, "${s.id}.json").delete()
-        s.sync.remoteFile?.let { ignored -> prefs.edit().putStringSet("deletedRemote", deletedRemote() + ignored).apply() }
-        _setlists.value = _setlists.value.filter { it.id != id }
-        persistOrder()
+        synchronized(lock) {
+            val s = _setlists.value.find { it.id == id } ?: return
+            File(dir, "${s.id}.json").delete()
+            File(dir, "${s.id}.base").delete()
+            s.sync.remoteFile?.let { f ->
+                prefs.edit().putStringSet("deletedRemote", deletedRemote() + f).apply()
+                if (syncEnabled && s.sync.remoteSha != null)
+                    prefs.edit().putString("pendingDel:$f", s.sync.remoteSha).apply()
+            }
+            _setlists.value = _setlists.value.filter { it.id != id }
+            persistOrder()
+        }
+        onLocalChange?.invoke()
     }
 
     private fun deletedRemote(): Set<String> = prefs.getStringSet("deletedRemote", emptySet())!!
@@ -86,7 +106,8 @@ class Repository(private val ctx: Context) {
             if (name in known) continue
             val text = runCatching { ctx.assets.open("setlists/$name").bufferedReader().readText() }.getOrNull() ?: continue
             val s = runCatching { Setlist.fromJson(JSONObject(text), name.removeSuffix(".json")) }.getOrNull() ?: continue
-            save(s.copy(sync = SyncInfo(remoteFile = name, remoteSha = gitBlobSha(text), dirty = false)))
+            save(s.copy(sync = if (syncEnabled && adopted) SyncInfo(remoteFile = name, remoteSha = null, dirty = false)
+                             else SyncInfo(remoteFile = name, remoteSha = gitBlobSha(text), dirty = false)))
             adoptIfDemo(s.id)
         }
     }
@@ -145,6 +166,67 @@ class Repository(private val ctx: Context) {
         return report
     }
 
+    // ---------- sincronización entre móviles (repo privado) ----------
+
+    var syncToken: String?
+        get() = secret.getString("token", null)?.takeIf { it.isNotBlank() }
+        set(v) { secret.edit().putString("token", v).apply() }
+    val syncEnabled get() = syncToken != null
+
+    override fun setlists() = _setlists.value
+
+    override fun base(id: String): String? = runCatching { File(dir, "$id.base").readText() }.getOrNull()
+
+    override fun putSynced(expected: Setlist?, s: Setlist, file: String, sha: String, baseText: String) = synchronized(lock) {
+        val cur = get(s.id)
+        if (expected != null && cur != null && cur != expected) return@synchronized   // el usuario lo ha tocado mientras: gana su cambio
+        File(dir, "${s.id}.base").writeText(baseText)
+        save(s.copy(sync = SyncInfo(file, sha, dirty = false)))
+    }
+
+    override fun removeLocal(id: String) = synchronized(lock) {
+        File(dir, "$id.json").delete()
+        File(dir, "$id.base").delete()
+        _setlists.value = _setlists.value.filter { it.id != id }
+        persistOrder()
+    }
+
+    override fun markUnlinked(id: String) = synchronized(lock) {
+        get(id)?.let { save(it.copy(sync = SyncInfo(null, null, dirty = true))) }
+        Unit
+    }
+
+    override fun pendingDeletes(): Map<String, String> =
+        prefs.all.filterKeys { it.startsWith("pendingDel:") }.map { (k, v) -> k.removePrefix("pendingDel:") to v.toString() }.toMap()
+
+    override fun clearPendingDelete(file: String) = prefs.edit().remove("pendingDel:$file").apply()
+
+    override var unified: Boolean
+        get() = prefs.getBoolean("syncUnified", false)
+        set(v) = prefs.edit().putBoolean("syncUnified", v).apply()
+    override var adopted: Boolean
+        get() = prefs.getBoolean("syncAdopted", false)
+        set(v) = prefs.edit().putBoolean("syncAdopted", v).apply()
+    override var snapshotSha: String?
+        get() = prefs.getString("snapshotSha", null)
+        set(v) = prefs.edit().putString("snapshotSha", v).apply()
+
+    /** Nombre de este móvil en el repo, p. ej. "Xiaomi Redmi Note 8 · 3fa2". */
+    override val deviceName: String
+        get() {
+            val id = prefs.getString("deviceId", null) ?: java.util.UUID.randomUUID().toString().take(4).also { prefs.edit().putString("deviceId", it).apply() }
+            val model = if (android.os.Build.MODEL.startsWith(android.os.Build.MANUFACTURER, ignoreCase = true)) android.os.Build.MODEL
+                else "${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${android.os.Build.MODEL}"
+            return "$model · $id"
+        }
+    override val appVersion: String get() = com.venturadria.setlist.BuildConfig.VERSION_NAME
+
+    /** Desconectar: se olvida la clave; los datos del móvil se quedan como están. */
+    fun disconnectSync() {
+        syncToken = null
+        prefs.edit().remove("syncUnified").remove("syncAdopted").remove("snapshotSha").apply()
+    }
+
     // ---------- ajustes y estado ----------
 
     private fun loadSettings() = Settings(
@@ -196,13 +278,6 @@ class Repository(private val ctx: Context) {
         set(v) = prefs.edit().putLong("lastUpdateCheck", v).apply()
 
     companion object {
-        /** Mismo sha que calcula git para un blob, así se compara directamente con la API de GitHub. */
-        fun gitBlobSha(text: String): String {
-            val bytes = text.toByteArray(Charsets.UTF_8)
-            val md = MessageDigest.getInstance("SHA-1")
-            md.update("blob ${bytes.size}\u0000".toByteArray(Charsets.UTF_8))
-            md.update(bytes)
-            return md.digest().joinToString("") { "%02x".format(it) }
-        }
+        fun gitBlobSha(text: String) = SyncEngine.gitBlobSha(text)
     }
 }

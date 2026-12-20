@@ -78,6 +78,18 @@ fun SetlistScreen(player: Player, onBack: () -> Unit, onEditSong: (Int) -> Unit)
         if (syncing) return
         syncing = true
         scope.launch {
+            val app = ctx.applicationContext as com.venturadria.setlist.SetlistApp
+            if (repo.syncEnabled) {
+                app.sync.runOnce()
+                val st = app.sync.status.value
+                syncReport = listOf(when (st.phase) {
+                    com.venturadria.setlist.SyncManager.Phase.OK -> "Todo sincronizado con tus otros móviles."
+                    com.venturadria.setlist.SyncManager.Phase.WAITING_UNIFY -> "Tu copia está subida; falta unificar los datos de los móviles."
+                    else -> st.message ?: "No se ha podido sincronizar."
+                })
+                syncing = false
+                return@launch
+            }
             syncReport = try {
                 val files = Net.fetchSetlists(repo.knownShas())
                 repo.applyRemote(files).also { player.onDataChanged() }

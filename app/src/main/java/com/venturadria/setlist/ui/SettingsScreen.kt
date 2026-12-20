@@ -70,6 +70,8 @@ fun SettingsScreen(player: Player, onBack: () -> Unit, onCheckUpdates: () -> Uni
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
+            Section("Sincronizar móviles") { SyncSection() }
+
             Section("Sonido del click por defecto · toca para escucharlo") {
                 SoundPicker(s.sound, null, { if (it != null) upd(s.copy(sound = it)) }, { player.preview(it) })
                 T("Cada canción puede tener su propio sonido (en su edición).", 13.sp, C.dim, modifier = Modifier.padding(top = 8.dp))

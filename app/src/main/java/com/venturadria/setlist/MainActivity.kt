@@ -153,6 +153,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as SetlistApp).sync.onForeground()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        (application as SetlistApp).sync.onBackground()
+    }
+
     override fun onResume() {
         super.onResume()
         incidents = Diag.pendingIncidents()
